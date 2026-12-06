@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Панель администратора</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+    <div class="card" style="max-width: 800px;">
+        <h1>Секретная панель</h1>
+        
+        <div style="text-align: center; margin-bottom: 20px;">
+            <a href="/posts.html" style="color: #667eea; font-weight: bold; text-decoration: none; margin-right: 15px;">Доска постов</a>
+            <a href="/messages.html" style="color: #667eea; font-weight: bold; text-decoration: none; margin-right: 15px;">Сообщения</a>
+            <a href="/" style="color: #667eea; font-weight: bold; text-decoration: none;">На главную</a>
+        </div>
+
+        <button onclick="logout()" class="btn-danger">Выйти</button>
+        
+        <div id="errorMessage" class="error" style="display:none; margin-bottom: 15px;"></div>
+        
+        <table id="usersTable">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Логин</th>
+                    <th>Никнейм</th>
+                    <th>Роль</th>
+                </tr>
+            </thead>
+            <tbody id="usersBody">
+                <tr><td colspan="4" style="text-align: center;">Загрузка данных...</td></tr>
+            </tbody>
+        </table>
+    </div>
+
+    <script>
+        async function loadUsers() {
+            const errorDiv = document.getElementById('errorMessage');
+            const tbody = document.getElementById('usersBody');
+
+            try {
+                const response = await fetch('/api/admin-data');
+                
+                if (response.status === 403) {
+                    errorDiv.textContent = 'Доступ запрещен. Вы не администратор.';
+                    errorDiv.style.display = 'block';
+                    tbody.innerHTML = '<tr><td colspan="4" style="text-align: center; color: red;">Нет доступа</td></tr>';
+                    return;
+                }
+
+                if (!response.ok) throw new Error('Ошибка сервера');
+
+                const users = await response.json();
+                tbody.innerHTML = '';
+
+                if (users.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="4" style="text-align: center;">Пользователей нет</td></tr>';
+                    return;
+                }
+
+                users.forEach(user => {
+                    tbody.innerHTML += `
+                        <tr>
+                            <td>${user.id}</td>
+                            <td>${user.username}</td>
+                            <td>${user.nickname || '-'}</td>
+                            <td><strong>${user.role}</strong></td>
+                        </tr>
+                    `;
+                });
+
+            } catch (error) {
+                errorDiv.textContent = 'Ошибка при загрузке данных.';
+                errorDiv.style.display = 'block';
+                tbody.innerHTML = '<tr><td colspan="4" style="text-align: center; color: red;">Ошибка</td></tr>';
+            }
+        }
+
+        async function logout() {
+            await fetch('/api/logout', { method: 'POST' });
+            document.cookie = "client_role=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
+            window.location.href = '/';
+        }
+
+        loadUsers();
+    </script>
+</body>
+</html>

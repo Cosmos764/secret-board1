@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Личные сообщения</title>
+    <link rel="stylesheet" href="/style.css">
+    <style>
+        .chat-container { display: flex; gap: 20px; height: 400px; }
+        .users-list { width: 200px; background: #f9f9f9; border-radius: 10px; padding: 10px; overflow-y: auto; }
+        .user-item { padding: 10px; cursor: pointer; border-radius: 5px; margin-bottom: 5px; border-bottom: 1px solid #eee; }
+        .user-item:hover { background: #e0e0e0; }
+        .user-item.active { background: #667eea; color: white; }
+        .chat-box { flex-grow: 1; display: flex; flex-direction: column; background: #f9f9f9; border-radius: 10px; padding: 10px; }
+        .messages { flex-grow: 1; overflow-y: auto; margin-bottom: 10px; }
+        .message { padding: 8px 12px; margin-bottom: 8px; border-radius: 15px; max-width: 80%; word-wrap: break-word; }
+        .message.my { background: #667eea; color: white; margin-left: auto; border-bottom-right-radius: 2px; }
+        .message.other { background: white; border: 1px solid #ddd; margin-right: auto; border-bottom-left-radius: 2px; }
+        .chat-input { display: flex; gap: 10px; }
+        .chat-input input { margin: 0; }
+        .chat-input button { width: auto; padding: 10px 20px; }
+    </style>
+</head>
+<body>
+    <div class="card" style="max-width: 800px;">
+        <h2>Личные сообщения</h2>
+        
+        <div class="chat-container">
+            <div class="users-list" id="usersList">
+                Загрузка...
+            </div>
+            <div class="chat-box">
+                <div class="messages" id="messagesBox">
+                    <p style="text-align: center; color: #888;">Выберите пользователя</p>
+                </div>
+                <div class="chat-input" id="chatInput" style="display: none;">
+                    <input type="text" id="messageText" placeholder="Введите сообщение...">
+                    <button onclick="sendMessage()">Отправить</button>
+                </div>
+            </div>
+        </div>
+        
+        <p style="text-align: center; margin-top: 20px;">
+            <a href="/posts.html" style="color: #667eea; text-decoration: none;">← Назад к постам</a>
+        </p>
+    </div>
+
+    <script>
+        let currentUserId = null;
+        let myId = null; // Наш ID
+        
+        async function init() {
+            // Узнаем свой ID через профиль
+            try {
+                const response = await fetch('/api/profile');
+                if (response.status === 401) {
+                    window.location.href = '/login.html';
+                    return;
+                }
+                const data = await response.json();
+                // Нам нужен ID нашего юзера. В API профиля его нет, добавим хак через запрос всех юзеров.
+                // В идеале API профиля должно возвращать id.
+                // Пока просто загрузим список, а свой ID определим по логину.
+                loadUsers(data.username);
+            } catch (e) {
+                window.location.href = '/login.html';
+            }
+        }
+
+        async function loadUsers(myUsername) {
+            const response = await fetch('/api/users');
+            const users = await response.json();
+            const list = document.getElementById('usersList');
+            list.innerHTML = '';
+            
+            users.forEach(user => {
+                if (user.username === myUsername) {
+                    myId = user.id; // Нашли свой ID
+                    return; // Себя в списке не показываем
+                }
+                const div = document.createElement('div');
+                div.className = 'user-item';
+                div.textContent = user.nickname || user.username;
+                div.onclick = (e) => selectUser(user.id, div);
+                list.appendChild(div);
+            });
+        }
+
+        function selectUser(userId, element) {
+            currentUserId = userId;
+            document.querySelectorAll('.user-item').forEach(el => el.classList.remove('active'));
+            element.classList.add('active');
+            
+            document.getElementById('chatInput').style.display = 'flex';
+            loadMessages();
+        }
+
+        async function loadMessages() {
+            if (!currentUserId) return;
+            const response = await fetch(`/api/messages/${currentUserId}`);
+            const messages = await response.json();
+            const box = document.getElementById('messagesBox');
+            box.innerHTML = '';
+            
+            messages.forEach(msg => {
+                const div = document.createElement('div');
+                // Если ID отправителя совпадает с нашим ID, это "моё" сообщение
+                div.className = 'message ' + (msg.sender_id == myId ? 'my' : 'other');
+                div.textContent = msg.text;
+                box.appendChild(div);
+            });
+            box.scrollTop = box.scrollHeight;
+        }
+
+        async function sendMessage() {
+            const text = document.getElementById('messageText').value;
+            if (!text || !currentUserId) return;
+            
+            const response = await fetch('/api/messages', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ receiver_id: currentUserId, text })
+            });
+            
+            if (response.ok) {
+                document.getElementById('messageText').value = '';
+                await loadMessages();
+            } else {
+                alert('Ошибка отправки. Вы вошли?');
+            }
+        }
+
+        init();
+    </script>
+</body>
+</html>

@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Секретный проект</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+    <div class="card" style="text-align: center;">
+        <h1>Добро пожаловать!</h1>
+        <p id="welcomeText" style="margin-bottom: 20px; color: #666;">Это закрытый клуб. Войдите или зарегистрируйтесь, чтобы увидеть секретную доску.</p>
+        
+        <a href="/posts.html" class="btn" style="background: linear-gradient(135deg, #00b09b, #96c93d); margin-bottom: 15px;">Секретная доска</a>
+        <br>
+        <div id="authLinks">
+            <a href="/login.html" style="color: #667eea; text-decoration: none; margin-right: 15px;">Войти</a>
+            <a href="/register.html" style="color: #667eea; text-decoration: none;">Зарегистрироваться</a>
+        </div>
+    </div>
+
+    <script>
+        const cookies = document.cookie.split(';');
+        const usernameCookie = cookies.find(c => c.trim().startsWith('username='));
+        
+        if (usernameCookie) {
+            const username = usernameCookie.split('=')[1];
+            document.getElementById('welcomeText').innerHTML = `С возвращением, <strong>${username}</strong>!`;
+            document.getElementById('authLinks').innerHTML = `<a href="#" onclick="logout()" style="color: #dc3545; text-decoration: none;">Выйти</a>`;
+        }
+
+        async function logout() {
+            await fetch('/api/logout', { method: 'POST' });
+            window.location.reload();
+        }
+    </script>
+</body>
+</html>

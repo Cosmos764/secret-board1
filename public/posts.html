@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Секретная доска</title>
+    <link rel="stylesheet" href="/style.css">
+    <style>
+        .feed { width: 100%; max-width: 600px; margin: 0 auto; }
+        .post { background: white; padding: 15px; border-radius: 10px; margin-bottom: 15px; box-shadow: 0 2px 5px rgba(0,0,0,0.1); border-left: 4px solid #667eea; position: relative; }
+        .post-header { font-size: 12px; color: #888; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; }
+        .post-author { font-weight: bold; color: #667eea; font-size: 15px; }
+        .new-post-form { margin-bottom: 20px; }
+        textarea { width: 100%; padding: 10px; border-radius: 10px; border: 1px solid #ddd; margin-bottom: 10px; resize: vertical; font-family: inherit; }
+        .nav-links { text-align: center; margin-bottom: 20px; background: rgba(255,255,255,0.7); padding: 10px; border-radius: 10px; display: flex; justify-content: center; gap: 15px; flex-wrap: wrap; }
+        .nav-links a { color: #667eea; text-decoration: none; font-weight: bold; }
+        .pagination { display: flex; justify-content: center; gap: 10px; margin-top: 20px; }
+        .pagination button { width: auto; padding: 10px 20px; font-size: 14px; }
+        .post-footer { display: flex; justify-content: space-between; margin-top: 10px; border-top: 1px solid #eee; padding-top: 10px; }
+        .like-btn { background: none; border: none; color: #667eea; cursor: pointer; font-size: 16px; width: auto; padding: 0; display: flex; align-items: center; gap: 5px; }
+        .like-btn:hover { background: none; transform: scale(1.1); color: #ff416c; }
+        .delete-btn { background: #ff4b2b; color: white; border: none; padding: 5px 10px; border-radius: 5px; cursor: pointer; font-size: 12px; width: auto; }
+    </style>
+</head>
+<body>
+    <div class="card feed">
+        <h1>Секретная доска</h1>
+        
+        <div class="nav-links">
+            <a href="/">Главная</a>
+            <a href="/profile.html">Мой профиль</a>
+            <a href="/messages.html">Личные сообщения</a>
+            <a href="/admin.html" id="adminLink" style="display: none; color: #d32f2f;">Админ-панель</a>
+            <a href="#" onclick="logout()">Выйти</a>
+        </div>
+
+        <div class="new-post-form" id="postFormContainer">
+            <textarea id="postText" placeholder="Что у тебя нового?" rows="3"></textarea>
+            <button onclick="addPost()">Отправить</button>
+        </div>
+
+        <div id="postsContainer"></div>
+        
+        <div class="pagination">
+            <button id="prevBtn" onclick="changePage(-1)" disabled>← Назад</button>
+            <button id="nextBtn" onclick="changePage(1)" disabled>Вперед →</button>
+        </div>
+    </div>
+
+    <script>
+        let currentPage = 1;
+        let totalPages = 1;
+        const isAdmin = document.cookie.includes('client_role=admin');
+
+        if (isAdmin) {
+            document.getElementById('adminLink').style.display = 'inline';
+        }
+
+        async function loadPosts(page = 1) {
+            const response = await fetch(`/api/posts?page=${page}`);
+            const data = await response.json();
+            const container = document.getElementById('postsContainer');
+            container.innerHTML = '';
+            currentPage = data.currentPage;
+            totalPages = data.totalPages;
+
+            if (data.posts.length === 0 && page === 1) {
+                container.innerHTML = '<p style="text-align:center; color:#888;">Постов пока нет. Будьте первым!</p>';
+            }
+
+            data.posts.forEach(post => {
+                const postEl = document.createElement('div');
+                postEl.className = 'post';
+                const authorName = post.nickname || 'Аноним';
+                
+                // Кнопка удаления только для админа
+                const deleteBtn = isAdmin ? `<button class="delete-btn" onclick="deletePost(${post.id})">Удалить</button>` : '';
+
+                postEl.innerHTML = `
+                    <div class="post-header">
+                        <span class="post-author">@${authorName}</span>
+                        <span>${new Date(post.created_at).toLocaleString('ru-RU')}</span>
+                    </div>
+                    <div>${post.text}</div>
+                    <div class="post-footer">
+                        <button class="like-btn" onclick="likePost(${post.id})">
+                            ❤️ <span id="like-count-${post.id}">${post.likes}</span>
+                        </button>
+                        ${deleteBtn}
+                    </div>
+                `;
+                container.appendChild(postEl);
+            });
+
+            document.getElementById('prevBtn').disabled = currentPage <= 1;
+            document.getElementById('nextBtn').disabled = currentPage >= totalPages;
+        }
+
+        async function addPost() {
+            const text = document.getElementById('postText').value;
+            if (!text) return;
+            const response = await fetch('/api/posts', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ text })
+            });
+            if (response.ok) {
+                document.getElementById('postText').value = '';
+                loadPosts(1);
+            } else {
+                const data = await response.json();
+                alert(data.message);
+            }
+        }
+
+        async function likePost(id) {
+            const response = await fetch(`/api/posts/${id}/like`, { method: 'POST' });
+            if (response.ok) {
+                // Обновляем только счетчик лайков на этой карточке
+                const countSpan = document.getElementById(`like-count-${id}`);
+                const currentLikes = parseInt(countSpan.textContent);
+                // Если лайк поставился, +1, если убрался, -1. (Упрощенно, для мгновенного отклика)
+                // В идеале сервер должен возвращать новое значение.
+                loadPosts(currentPage); 
+            } else {
+                alert('Ошибка! Возможно, вы не авторизованы.');
+            }
+        }
+
+        async function deletePost(id) {
+            if (!confirm('Удалить этот пост?')) return;
+            const response = await fetch(`/api/posts/${id}`, { method: 'DELETE' });
+            if (response.ok) {
+                loadPosts(currentPage);
+            } else {
+                alert('Ошибка удаления (только для админа).');
+            }
+        }
+
+        function changePage(delta) {
+            const newPage = currentPage + delta;
+            if (newPage >= 1 && newPage <= totalPages) {
+                loadPosts(newPage);
+            }
+        }
+
+        async function logout() {
+            await fetch('/api/logout', { method: 'POST' });
+            document.cookie = "client_role=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
+            window.location.href = '/';
+        }
+
+        loadPosts(1);
+    </script>
+</body>
+</html>

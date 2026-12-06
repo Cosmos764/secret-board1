@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Регистрация</title>
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+    <div class="card">
+        <h2>Регистрация</h2>
+        <form id="registerForm">
+            <input type="text" id="username" placeholder="Придумайте логин" required>
+            <input type="password" id="password" placeholder="Придумайте пароль" required>
+            <button type="submit">Зарегистрироваться</button>
+        </form>
+        <div id="message"></div>
+        <p style="text-align: center; margin-top: 20px;">
+            <a href="/login.html" style="color: #667eea; text-decoration: none;">Уже есть аккаунт? Войти</a>
+        </p>
+    </div>
+
+    <script>
+        document.getElementById('registerForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const username = document.getElementById('username').value;
+            const password = document.getElementById('password').value;
+            const messageDiv = document.getElementById('message');
+
+            try {
+                const response = await fetch('/api/register', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, password })
+                });
+                const data = await response.json();
+
+                if (response.ok) {
+                    messageDiv.textContent = 'Успешно! Перенаправление на вход...';
+                    messageDiv.className = 'success';
+                    setTimeout(() => { window.location.href = '/login.html'; }, 1500);
+                } else {
+                    messageDiv.textContent = data.message;
+                    messageDiv.className = 'error';
+                }
+            } catch (error) {
+                messageDiv.textContent = 'Ошибка сервера.';
+                messageDiv.className = 'error';
+            }
+        });
+    </script>
+</body>
+</html>
