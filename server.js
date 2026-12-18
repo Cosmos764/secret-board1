@@ -56,7 +56,7 @@ app.post('/api/logout', (req, res) => {
 // --- ПРОФИЛЬ ---
 app.get('/api/profile', (req, res) => {
   if (!req.cookies.username) return res.status(401).json({ message: 'Не авторизован' });
-  db.query('SELECT username, nickname, role FROM users WHERE username = ?', [req.cookies.username], (err, results) => {
+  db.query('SELECT id, username, nickname, role FROM users WHERE username = ?', [req.cookies.username], (err, results) => {
     if (err || results.length === 0) return res.status(500).json({ message: 'Ошибка' });
     res.json(results[0]);
   });
@@ -79,14 +79,14 @@ app.post('/api/profile/update', (req, res) => {
   });
 });
 
-// --- ПОСТЫ ---
+// --- ПОСТЫ (Доска с пагинацией) ---
 app.get('/api/posts', (req, res) => {
   const page = parseInt(req.query.page) || 1;
   const limit = 5;
   const offset = (page - 1) * limit;
 
   const query = `
-    SELECT posts.id, posts.text, posts.created_at, users.nickname, users.username,
+    SELECT posts.id, posts.text, posts.created_at, users.nickname, users.username, users.role,
     (SELECT COUNT(*) FROM reactions WHERE post_id = posts.id) as likes
     FROM posts 
     JOIN users ON posts.user_id = users.id 
@@ -107,7 +107,7 @@ app.post('/api/posts', (req, res) => {
   if (!req.cookies.username) return res.status(401).json({ message: 'Войдите, чтобы писать' });
   const { text } = req.body;
   db.query('SELECT id FROM users WHERE username = ?', [req.cookies.username], (err, results) => {
-    if (err || results.length === 0) return res.status(500).json({ message: 'Ошибка пользователя' });
+    if (err || results.length === 0) return res.status(500).json({ message: 'Ошибка' });
     db.query('INSERT INTO posts (user_id, text) VALUES (?, ?)', [results[0].id, text], (err, result) => {
       if (err) return res.status(500).json({ message: 'Ошибка при сохранении' });
       res.status(201).json({ message: 'Сообщение добавлено!' });
@@ -115,7 +115,6 @@ app.post('/api/posts', (req, res) => {
   });
 });
 
-// Удаление поста (только админ)
 app.delete('/api/posts/:id', (req, res) => {
   if (req.cookies.role !== 'admin') return res.status(403).json({ message: 'Только админ может удалять' });
   db.query('DELETE FROM posts WHERE id = ?', [req.params.id], (err, result) => {
@@ -124,22 +123,18 @@ app.delete('/api/posts/:id', (req, res) => {
   });
 });
 
-// Лайк поста
 app.post('/api/posts/:id/like', (req, res) => {
-  if (!req.cookies.username) return res.status(401).json({ message: 'Войдите, чтобы ставить лайки' });
+  if (!req.cookies.username) return res.status(401).json({ message: 'Войдите' });
   const postId = req.params.id;
   db.query('SELECT id FROM users WHERE username = ?', [req.cookies.username], (err, results) => {
     if (err || results.length === 0) return res.status(500).json({ message: 'Ошибка' });
     const userId = results[0].id;
-    // Проверяем, не ставил ли уже
     db.query('SELECT * FROM reactions WHERE post_id = ? AND user_id = ?', [postId, userId], (err, reactResults) => {
       if (reactResults.length > 0) {
-        // Если ставил, убираем лайк
         db.query('DELETE FROM reactions WHERE post_id = ? AND user_id = ?', [postId, userId], () => {
           res.json({ message: 'Лайк убран' });
         });
       } else {
-        // Если не ставил, добавляем
         db.query('INSERT INTO reactions (post_id, user_id, reaction_type) VALUES (?, ?, "like")', [postId, userId], () => {
           res.json({ message: 'Лайк поставлен' });
         });
@@ -149,7 +144,6 @@ app.post('/api/posts/:id/like', (req, res) => {
 });
 
 // --- СООБЩЕНИЯ ---
-// Получить список пользователей для чата
 app.get('/api/users', (req, res) => {
   db.query('SELECT id, username, nickname FROM users', (err, results) => {
     if (err) return res.status(500).json({ message: 'Ошибка БД' });
@@ -157,26 +151,23 @@ app.get('/api/users', (req, res) => {
   });
 });
 
-// Отправить сообщение
 app.post('/api/messages', (req, res) => {
   if (!req.cookies.username) return res.status(401).json({ message: 'Войдите' });
   const { receiver_id, text } = req.body;
-  
   db.query('SELECT id FROM users WHERE username = ?', [req.cookies.username], (err, results) => {
     if (err || results.length === 0) return res.status(500).json({ message: 'Ошибка' });
-    const senderId = results[0].id;
-    db.query('INSERT INTO messages (sender_id, receiver_id, text) VALUES (?, ?, ?)', [senderId, receiver_id, text], (err, result) => {
+    db.query('INSERT INTO messages (sender_id, receiver_id, text) VALUES (?, ?, ?)', [results[0].id, receiver_id, text], (err, result) => {
       if (err) return res.status(500).json({ message: 'Ошибка при отправке' });
       res.status(201).json({ message: 'Сообщение отправлено!' });
     });
   });
 });
 
-// Получить переписку с конкретным пользователем
 app.get('/api/messages/:userId', (req, res) => {
   if (!req.cookies.username) return res.status(401).json({ message: 'Войдите' });
   const otherUserId = req.params.userId;
   db.query('SELECT id FROM users WHERE username = ?', [req.cookies.username], (err, results) => {
+    if (err || results.length === 0) return res.status(500).json({ message: 'Ошибка' });
     const myId = results[0].id;
     const query = `
       SELECT * FROM messages 
@@ -190,7 +181,34 @@ app.get('/api/messages/:userId', (req, res) => {
   });
 });
 
-// Статика
+// --- АДМИН-ПАНЕЛЬ ---
+app.get('/api/admin-data', (req, res) => {
+  if (req.cookies.role !== 'admin') return res.status(403).json({ message: 'Доступ запрещен' });
+  db.query('SELECT id, username, nickname, role FROM users', (err, results) => {
+    if (err) return res.status(500).json({ message: 'Ошибка БД' });
+    res.json(results);
+  });
+});
+
+app.delete('/api/users/:id', (req, res) => {
+  if (req.cookies.role !== 'admin') return res.status(403).json({ message: 'Доступ запрещен' });
+  const userId = req.params.id;
+
+  db.query('SELECT username FROM users WHERE id = ?', [userId], (err, results) => {
+    if (err) return res.status(500).json({ message: 'Ошибка БД' });
+    if (results.length === 0) return res.status(404).json({ message: 'Пользователь не найден' });
+    if (results[0].username === req.cookies.username) {
+      return res.status(400).json({ message: 'Вы не можете удалить самого себя!' });
+    }
+
+    db.query('DELETE FROM users WHERE id = ?', [userId], (err, result) => {
+      if (err) return res.status(500).json({ message: 'Ошибка при удалении' });
+      res.json({ message: 'Пользователь успешно удален' });
+    });
+  });
+});
+
+// --- СТАТИКА И ЗАПУСК ---
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.listen(3000, () => {
